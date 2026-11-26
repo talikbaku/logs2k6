@@ -112,6 +112,8 @@ Tools for QA from real traffic, each standalone:
 
 **Try it on your traffic and tell me what broke** — [open an issue](https://github.com/talikbaku/logs2k6/issues). Useful? ⭐ Star the repo.
 
+More: [docs/INPUT.md](docs/INPUT.md) · [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [ACCESSIBILITY.md](ACCESSIBILITY.md)
+
 ## License
 
 [MIT](LICENSE) © 2026 Talat Gurbanbayov
