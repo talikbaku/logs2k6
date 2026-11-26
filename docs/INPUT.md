@@ -4,8 +4,9 @@ logs2k6 does not read raw logs. It reads a **usage table**: request counts per e
 
 ## Where it comes from
 
-- `api-dead-ends fetch <source> … --hourly -o usage.csv` (Elasticsearch / Kibana, Datadog, Prometheus, Loki, CloudWatch, …)
-- `api-dead-ends convert <access.log|export> … --hourly -o usage.csv`
+- `api-dead-ends fetch kibana|victorialogs … --hourly -o usage.csv` (Kibana is verified on real data; VictoriaLogs is tested against a fake server only). `fetch elasticsearch` gives daily rows only (`--daily`).
+- `api-dead-ends convert accesslog <access.log> --hourly -o usage.csv` (nginx / Apache / JSON access logs), or `convert prometheus … --hourly`
+- Other api-dead-ends sources (Datadog, Loki, CloudWatch, App Insights, …) give daily or total counts only: logs2k6 then falls back to the busiest day's average or the whole-window average.
 - Any CSV / JSON you build yourself with the columns below (a SQL `GROUP BY`, a spreadsheet export, …).
 
 `--hourly` matters: without an hour column logs2k6 can only compute averages, not the real peak.

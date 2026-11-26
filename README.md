@@ -1,77 +1,117 @@
 # logs2k6
 
-> **Early / unreleased.** v0.1 is local only; not on npm yet. Interfaces may change.
+[![test](https://github.com/talikbaku/logs2k6/actions/workflows/test.yml/badge.svg)](https://github.com/talikbaku/logs2k6/actions/workflows/test.yml)
+![node](https://img.shields.io/badge/node-%3E%3D20-brightgreen)
+![license](https://img.shields.io/badge/license-MIT-blue)
 
-**Turn real production traffic into a readable k6 load test you can commit** — with the real endpoint mix and the real peak RPS, so you can check the load before a release instead of guessing the model.
+**Turn real production traffic into a readable k6 load test you can commit** — with the real endpoint mix and the real peak-hour rate, so you test the load your users actually create instead of a guessed model.
 
-logs2k6 reads a usage table (requests per endpoint per hour), finds the peak hour, and writes:
+For QA and performance engineers who already have API logs or traffic stats. logs2k6 reads a usage table (requests per endpoint per hour), finds the busiest hour, and writes:
 
 - `load.js` — a plain k6 script: one `constant-arrival-rate` scenario per endpoint, at its share of the peak, scaled to your test environment;
-- `load.report.md` — the mix: endpoint, share, RPS at peak, RPS in the test, and what was left out.
+- `load.report.md` — the mix: endpoint, share, RPS at peak, RPS in the test, and what was left out and why.
 
-Zero dependencies, Node 20+, offline. Raw logs never leave your machine; the tool only sees aggregated counts.
+logs2k6 itself has no dependencies and works offline. It reads only aggregated counts (method + templated path + hour) — never raw logs — and the generated script contains no host from your logs. Needs Node 20+ (22 or 24 recommended) and [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/) to run the result.
+
+> **Status: v0.1, early.** Not on npm yet — run it from GitHub (below). The generated script is checked in CI with `k6 inspect`, and was run by hand with k6 v2.4.0 against a local test server: for the example at `--scale 0.5` the report planned 11.07 req/s and k6 sent 11.35 req/s, with the same endpoint mix (other `--scale` values give other numbers). Not yet run against a real staging system — please [tell me](https://github.com/talikbaku/logs2k6/issues) how it goes.
+
+## What you get
+
+From the synthetic example ([`examples/load.report.md`](examples/load.report.md), `--peak --scale 0.1`):
+
+```text
+Endpoint                     Share  RPS at basis  RPS in test  k6 rate  Status
+GET /api/v1/products           35%          8.23         0.82  49/1m    active
+GET /api/v1/products/{id}      23%          5.50         0.55  33/1m    active
+GET /api/v1/users/me           12%          2.92         0.30  18/1m    active
+GET /api/v1/cart               10%          2.43         0.25  15/1m    active
+POST /api/v1/cart/items       3.2%          0.75        0.083  5/1m     disabled (write)
+… (trimmed; basis = the busiest hour, 2026-11-24 14:00 UTC)
+Active scenarios reproduce 94% of the traffic (8 of 11 endpoints).
+```
 
 ## Quick start
 
 ```bash
-# 1. Hourly usage table from your logs / APM (or any CSV with the same columns, see docs/INPUT.md)
-npx api-dead-ends fetch kibana --url "<Discover URL>" --service shop --days 7 --hourly -o usage.csv
+# 1. Hourly usage table from your logs, e.g. with api-dead-ends (not on npm yet either, so run it from GitHub).
+#    Other sources and the table format: docs/INPUT.md
+npx github:talikbaku/api-dead-ends convert accesslog access.log --hourly -o usage.csv
+#    or, with only a browser login to Kibana (needs Playwright):
+#    npx github:talikbaku/api-dead-ends fetch kibana --url "<Discover URL>" --service shop --days 7 --hourly -o usage.csv
 
-# 2. k6 script at the peak hour, 10 % of production load
-logs2k6 from-usage usage.csv --peak --scale 0.1 -o load.js
+# 2. k6 script at the busiest hour, 10 % of production load.
+#    --scale is your test environment's size relative to production; the default 1 is the full production rate.
+npx github:talikbaku/logs2k6 from-usage usage.csv --peak --scale 0.1 -o load.js
 
-# 3. Run it against staging (BASE_URL is required; the script never contains your production host)
-BASE_URL=https://staging.example.test k6 run load.js
+# 3. Read load.report.md, then run against STAGING (never production).
+#    Path parameters like {id} default to "1" and usually return 404: set real ones.
+PARAM_ID=42 BASE_URL=https://staging.example.test k6 run load.js
 ```
 
 No data at hand? Try the synthetic example (a fake Shop API):
 
 ```bash
-logs2k6 sample -o usage.csv
-logs2k6 from-usage usage.csv --peak --scale 0.1 -o load.js
+git clone https://github.com/talikbaku/logs2k6.git && cd logs2k6
+node bin/logs2k6.mjs sample -o usage.csv
+node bin/logs2k6.mjs from-usage usage.csv --peak --scale 0.1 -o load.js
 ```
 
-Until it is published, run it from the checkout: `node bin/logs2k6.mjs …` (or `npm link`).
+Then open `load.report.md` and `load.js`. There is no server behind the fake Shop API: to run it, point `BASE_URL` at a test service that has these paths.
+
+## What the script looks like
+
+- `BASE_URL` comes from `__ENV.BASE_URL`; `setup()` throws if it is missing. It is not checked against an allowlist — pointing it at staging is up to you.
+- All endpoints live in one data table (`ENDPOINTS`); every string from the traffic is written with `JSON.stringify`, never as code.
+- Path parameters get the placeholder `"1"` with a TODO. Set real IDs with `PARAM_<NAME>` (upper-cased: `{itemId}` → `PARAM_ITEMID=42`) or `PARAMS_FILE=params.json` with the original names (`{"itemId": "42"}`); `PARAM_*` wins.
+- Everything except GET/HEAD (POST, PUT, PATCH, DELETE, OPTIONS) counts as a write: generated, but behind `INCLUDE_WRITES = false` unless you pass `--include-writes`. Writes send an empty JSON body `{}` and can create, change or delete data (DELETE uses your `PARAM_*` IDs). Use them only against a disposable environment, never production.
+- Thresholds: `http_req_failed` rate < 1 % (404s from placeholder IDs count as failures), `p(95)` latency placeholder (`--p95`). Check: no 5xx.
+- `DURATION=10m` overrides the test length at run time.
+
+Full example: [`examples/load.js`](examples/load.js) and [`examples/load.report.md`](examples/load.report.md), generated with `--peak --scale 0.1` from [`examples/shop-usage-hourly.csv`](examples/shop-usage-hourly.csv).
 
 ## Commands
 
 ```text
 logs2k6 from-usage <usage.csv|json|jsonl|-> [options]
-  --peak | --avg          RPS at the peak hour (default) or on average
+  --peak | --avg          RPS at the busiest hour (default) or on average
   --scale <f>             fraction of production RPS (0.1 = 10 %)              [1]
   --top <n>               at most n endpoints, by calls                       [20]
   --min-share <pct>       drop endpoints below this share, in percent        [0.5]
   --exclude-method <M,…>  drop these methods entirely
   --include-writes        enable non-GET/HEAD scenarios (generated but off by default)
   --duration <d>          test duration per scenario (90s, 5m, 1h)            [5m]
-  --window <d>            traffic window for tables without hour/day
+  --window <d>            traffic window: for tables without hour/day, or with --avg
   --p95 <ms>              p(95) threshold placeholder                         [500]
   -o <load.js>            script path (default: stdout); report goes next to it
   --report <file.md> | --no-report
 
-logs2k6 sample [-o usage.csv] [--seed N] [--days N]
+logs2k6 sample [-o usage.csv] [--seed N] [--days N]     reproducible with --seed
 logs2k6 --help | <command> --help | --version
 ```
 
-## What the script looks like
-
-- `BASE_URL` comes from `__ENV.BASE_URL`; `setup()` throws if it is missing.
-- All endpoints live in one data table (`ENDPOINTS`); every string from the traffic is written with `JSON.stringify`.
-- Path parameters (`{id}`) get a placeholder `"1"` with a TODO; override with `PARAM_ID=42`, or `PARAMS_FILE=params.json`.
-- Writes (POST/PUT/PATCH/DELETE) are generated but sit behind `INCLUDE_WRITES = false` unless you pass `--include-writes`. Never run writes against production.
-- Thresholds: `http_req_failed` rate < 1 %, `p(95)` latency placeholder.
-- `DURATION=10m` overrides the test length at run time.
-
-See [`examples/load.js`](examples/load.js) and [`examples/load.report.md`](examples/load.report.md), generated from [`examples/shop-usage-hourly.csv`](examples/shop-usage-hourly.csv).
-
 ## Input
 
-The usage table: `method,path,calls,first_seen,last_seen,status[,day][,hour]`, paths already templated (`/api/v1/orders/{id}`). Full contract and the RPS math: [docs/INPUT.md](docs/INPUT.md).
+The usage table: `method,path,calls,first_seen,last_seen,status[,day][,hour]`, paths already templated (`/api/v1/orders/{id}`). With an `hour` column you get the busiest hour; with only `day` you get a 24-hour average of the busiest day (real peaks are higher, the report says so). Full contract, which api-dead-ends sources give hourly data, validation and the RPS math: [docs/INPUT.md](docs/INPUT.md).
 
-## Sister project: api-dead-ends (errors, duplicates, dead and shadow endpoints from the same traffic)
+## Limits
 
-[api-dead-ends](https://github.com/talikbaku/api-dead-ends) reads the same usage table and compares it with your OpenAPI spec: endpoints that fail, are never called, are undocumented (shadow) or deprecated but still used. Use it to produce the hourly table for logs2k6 (`--hourly`), and to see what your load test should *not* include.
+- It reproduces the **request mix and rate**, not sessions: one request per iteration, no user journeys, no think time, no auth, no query strings or headers — only method + templated path.
+- The peak is the busiest hour's average (calls / 3600). Bursts inside that hour are higher; add headroom with `--scale` if you need it.
+- The `status` column is not used: endpoints that fail in production are generated like the rest ([api-dead-ends](https://github.com/talikbaku/api-dead-ends) lists them; remove them from the table if you don't want them).
+- k6 needs whole numbers: each rate is rounded to whole requests per second (≥ 10 req/s), per minute, or per hour (the report's "k6 rate" column shows which). Rounding goes either way; endpoints below 1 request per hour are raised to 1/h.
+- Rare endpoints (rates per hour) get only a handful of requests in a 5-minute run; use a longer `--duration` / `DURATION` if they matter.
+- Each scenario has fixed VU limits (at most max(5, 2 × its req/s)). If the target is slow, k6 reports `dropped_iterations` and the real rate is below the plan — check it before trusting the result.
+
+## Family
+
+Tools for QA from real traffic, each standalone:
+
+- [curl2k6](https://github.com/talikbaku/curl2k6) — one curl → a k6 performance regression check
+- **logs2k6** — a day of traffic → a k6 load test with the real mix
+- [api-dead-ends](https://github.com/talikbaku/api-dead-ends) — the same traffic vs your OpenAPI spec: endpoints that fail, are never called, are undocumented (shadow) or deprecated but still used, and what changed today (5xx since which hour, peak req/s, error texts). It also builds the hourly usage table for logs2k6.
+
+**Try it on your traffic and tell me what broke** — [open an issue](https://github.com/talikbaku/logs2k6/issues). Useful? ⭐ Star the repo.
 
 ## License
 
-MIT
+[MIT](LICENSE) © 2026 Talat Gurbanbayov
