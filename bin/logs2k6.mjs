@@ -44,7 +44,7 @@ Builds a k6 script with one constant-arrival-rate scenario per endpoint, at the 
   --exclude-method <M,…> drop these methods entirely (e.g. DELETE,PATCH)
   --include-writes       enable non-GET/HEAD scenarios (off by default: generated but disabled)
   --duration <d>         test duration per scenario, k6 format (90s, 5m, 1h)       [default 5m]
-  --window <d>           traffic window length for tables without hour/day (used with --avg)
+  --window <d>           traffic window length for tables without hour/day (instead of first_seen..last_seen)
   --p95 <ms>             p(95) latency threshold placeholder                         [default 500]
   -o, --out <load.js>    write the script here (default: stdout)
   --report <file.md>     write the report here (default with -o: <name>.report.md next to the script)

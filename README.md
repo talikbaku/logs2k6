@@ -44,7 +44,7 @@ logs2k6 from-usage <usage.csv|json|jsonl|-> [options]
   --exclude-method <M,…>  drop these methods entirely
   --include-writes        enable non-GET/HEAD scenarios (generated but off by default)
   --duration <d>          test duration per scenario (90s, 5m, 1h)            [5m]
-  --window <d>            traffic window for tables without hour/day (with --avg)
+  --window <d>            traffic window for tables without hour/day
   --p95 <ms>              p(95) threshold placeholder                         [500]
   -o <load.js>            script path (default: stdout); report goes next to it
   --report <file.md> | --no-report

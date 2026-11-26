@@ -125,12 +125,15 @@ export function computeMix(rows, opt = {}) {
       used = daily; periodSeconds = days * 86400; period = `${days} day average`;
     }
   } else {
-    basis = 'span';
-    periodSeconds = coveredSeconds(rows);
-    if (!periodSeconds) throw new Error('cannot tell the traffic window: no hour/day columns and first_seen..last_seen is empty or zero. Pass --window (e.g. --window 24h).');
-    period = `${Math.round(periodSeconds / 3600)} h from first_seen..last_seen (average)`;
+    // no hour/day: only an average is possible; --window (if given) wins over first_seen..last_seen in both modes
+    if (opt.windowSeconds) { basis = 'window'; periodSeconds = opt.windowSeconds; period = `${opt.windowSeconds} s (--window, average)`; }
+    else {
+      basis = 'span';
+      periodSeconds = coveredSeconds(rows);
+      if (!periodSeconds) throw new Error('cannot tell the traffic window: no hour/day columns and first_seen..last_seen is empty or zero. Pass --window (e.g. --window 24h).');
+      period = `${Math.round(periodSeconds / 3600)} h from first_seen..last_seen (average)`;
+    }
     if (mode === 'peak') warnings.push('no hour column: --peak falls back to the average over the whole window. Export with --hourly for a true peak.');
-    if (opt.windowSeconds) warnings.push('--window is used only with --avg; ignored');
   }
 
   // aggregate per endpoint

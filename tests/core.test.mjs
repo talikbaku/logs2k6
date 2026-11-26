@@ -72,6 +72,10 @@ test('table without hour or usable times: clear error, or --window for the avera
   assert.throws(() => computeMix(rows, { mode: 'avg' }), /--window/);
   const mix = computeMix(rows, { mode: 'avg', windowSeconds: 3600 });
   assert.equal(mix.endpoints[0].rps, 1);
+  // default mode (--peak) honours --window too when there is no hour/day column
+  const peak = computeMix(rows, { windowSeconds: 7200 });
+  assert.equal(peak.basis, 'window');
+  assert.equal(peak.endpoints[0].rps, 0.5);
 });
 
 test('daily table: --peak takes the busiest day over 24 h, with a note', () => {
