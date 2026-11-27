@@ -1,8 +1,8 @@
 # logs2k6
 
-[![test](https://github.com/talikbaku/logs2k6/actions/workflows/test.yml/badge.svg)](https://github.com/talikbaku/logs2k6/actions/workflows/test.yml)
-![node](https://img.shields.io/badge/node-%3E%3D20-brightgreen)
-![license](https://img.shields.io/badge/license-MIT-blue)
+[![Tests status](https://github.com/talikbaku/logs2k6/actions/workflows/test.yml/badge.svg)](https://github.com/talikbaku/logs2k6/actions/workflows/test.yml)
+![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
 **Turn real production traffic into a readable k6 load test you can commit** — with the real endpoint mix and the real peak-hour rate, so you test the load your users actually create instead of a guessed model.
 
@@ -33,11 +33,11 @@ Active scenarios reproduce 94% of the traffic (8 of 11 endpoints).
 ## Quick start
 
 ```bash
-# 1. Hourly usage table from your logs, e.g. with api-dead-ends (not on npm yet either, so run it from GitHub).
+# 1. Hourly usage table from your logs, e.g. with api-dead-ends.
 #    Other sources and the table format: docs/INPUT.md
-npx github:talikbaku/api-dead-ends convert accesslog access.log --hourly -o usage.csv
+npx api-dead-ends convert accesslog access.log --hourly -o usage.csv
 #    or, with only a browser login to Kibana (needs Playwright):
-#    npx github:talikbaku/api-dead-ends fetch kibana --url "<Discover URL>" --service shop --days 7 --hourly -o usage.csv
+#    npx api-dead-ends fetch kibana --url "<Discover URL>" --service shop --days 7 --hourly -o usage.csv
 
 # 2. k6 script at the busiest hour, 10 % of production load.
 #    --scale is your test environment's size relative to production; the default 1 is the full production rate.

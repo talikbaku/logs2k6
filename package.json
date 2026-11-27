@@ -17,6 +17,14 @@
     "capacity-planning",
     "load-test-generator"
   ],
+  "homepage": "https://github.com/talikbaku/logs2k6#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/talikbaku/logs2k6.git"
+  },
+  "bugs": {
+    "url": "https://github.com/talikbaku/logs2k6/issues"
+  },
   "license": "MIT",
   "author": "Talat Gurbanbayov (https://github.com/talikbaku)",
   "type": "module",

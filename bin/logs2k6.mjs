@@ -46,8 +46,9 @@ Builds a k6 script with one constant-arrival-rate scenario per endpoint, at the 
   --duration <d>         test duration per scenario, k6 format (90s, 5m, 1h)       [default 5m]
   --window <d>           traffic window length for tables without hour/day (instead of first_seen..last_seen)
   --p95 <ms>             p(95) latency threshold placeholder                         [default 500]
-  -o, --out <load.js>    write the script here (default: stdout)
-  --report <file.md>     write the report here (default with -o: <name>.report.md next to the script)
+  -o, --out <load.js>    write the script here (default, or -o -: stdout)
+  --report <file.md>     write the report here (default with -o <file>: <name>.report.md next to the script;
+                         with the script on stdout the report is skipped unless --report is given)
   --no-report            do not write the report
 
 Without an hour column: --peak uses the busiest day (24 h average) or falls back to the average.
@@ -56,7 +57,7 @@ The script requires BASE_URL at run time and never contains a host from the logs
 
 const HELP_SAMPLE = `logs2k6 sample [-o usage.csv] [--seed N] [--days N]
 
-Writes a synthetic hourly usage table for a fake Shop API (no real data) to stdout or -o.
+Writes a synthetic hourly usage table for a fake Shop API (no real data) to stdout (default, or -o -) or -o <file>.
   logs2k6 sample | logs2k6 from-usage - --peak --scale 0.1 -o load.js
 `;
 
@@ -138,7 +139,10 @@ async function fromUsage(argv) {
     windowSeconds,
   });
   const script = generateScript(mix, { duration, includeWrites: !!flags['include-writes'], version: pkg.version, p95: number(flags.p95, '--p95', 500) });
-  const out = typeof flags.out === 'string' ? flags.out : '';
+  // `-o -` (or no -o) sends the script to stdout; a report is then written only when --report names a file.
+  const toStdout = typeof flags.out !== 'string' || flags.out === '-';
+  const out = toStdout ? '' : String(flags.out);
+  if (flags.report === '-') throw new Error('--report needs a file name (the report is never written to stdout)');
   const reportPath = flags['no-report'] ? ''
     : typeof flags.report === 'string' ? flags.report
     : out ? join(dirname(out), `${basename(out, extname(out))}.report.md`) : '';
@@ -154,6 +158,8 @@ async function fromUsage(argv) {
   for (const w of mix.warnings) log(`logs2k6: note: ${w}`);
   if (!active.length) log('logs2k6: warning: no active scenarios (all endpoints are writes). Use --include-writes against a disposable environment.');
   if (out) log(`logs2k6: wrote ${out}${reportPath ? ` and ${reportPath}` : ''}. Run: BASE_URL=https://staging.example.test k6 run ${out}`);
+  else if (!reportPath && !flags['no-report']) log('logs2k6: script written to stdout; no report written (add --report <file.md> to get one)');
+  else if (!out && reportPath) log(`logs2k6: script written to stdout; report written to ${reportPath}`);
 }
 
 /** @param {string[]} argv */
@@ -162,7 +168,7 @@ async function sample(argv) {
   if (flags.help) { process.stdout.write(HELP_SAMPLE); return; }
   if (pos.length) throw new Error('sample takes no positional arguments');
   const csv = sampleCsv({ seed: number(flags.seed, '--seed', 42), days: Math.max(1, Math.floor(number(flags.days, '--days', 2))) });
-  if (typeof flags.out === 'string') {
+  if (typeof flags.out === 'string' && flags.out !== '-') {
     await writeSafe(flags.out, csv);
     process.stderr.write(`logs2k6: wrote synthetic ${flags.out}. Next: logs2k6 from-usage ${flags.out} --peak --scale 0.1 -o load.js\n`);
   } else process.stdout.write(csv);
