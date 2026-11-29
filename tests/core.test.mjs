@@ -152,3 +152,19 @@ test('rejected rows never copy queries, hosts or @-segments into the report', as
 test('CSV header errors carry no control characters', () => {
   assert.throws(() => readUsage('meth\x1b]0;PWNED\x07od,path\n'), (e) => /^[\x20-\x7e]*$/.test(e.message));
 });
+
+test('dot segments, encoded separators, ; and prototype names are unsafe paths', () => {
+  for (const p of ['/api/../admin', '/api/./x', '/%2e%2e/etc', '/a%2Fb', '/a%5cb', '/a;b/x', '/a/{__proto__}', '/a/{constructor}', '/a/{prototype}']) {
+    assert.equal(isSafePath(p), false, p);
+  }
+  assert.equal(isSafePath('/api/v1.2/items/{id}'), true);
+});
+
+test('large tables do not overflow the call stack', () => {
+  const rows = Array.from({ length: 200000 }, (_, i) => ({
+    method: 'GET', path: `/p${i % 50}`, calls: 1, status: new Map(),
+    first_seen: new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString(),
+    last_seen: new Date(Date.UTC(2026, 0, 2) + i * 1000).toISOString(),
+  }));
+  assert.ok(coveredSeconds(rows) > 0);
+});

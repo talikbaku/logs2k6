@@ -18,8 +18,10 @@ const PARAM = /\{([^{}]*)\}/g;
 /** @param {string} path */
 export function isSafePath(path) {
   if (typeof path !== 'string' || path.length > 300 || !SAFE_PATH.test(path) || path.startsWith('//')) return false;
+  // no dot segments, encoded dots/slashes/backslashes or ';' path parameters: they could climb out of a BASE_URL prefix
+  if (path.split('/').some((s) => s === '.' || s === '..') || /%2e|%2f|%5c|;/i.test(path)) return false;
   // every {placeholder} must be a plain identifier, and braces must be balanced
-  const stripped = path.replace(PARAM, (_, name) => (/^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(name) ? '' : '\u0000'));
+  const stripped = path.replace(PARAM, (_, name) => (/^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(name) && !['__proto__', 'constructor', 'prototype'].includes(name) ? '' : '\u0000'));
   return !/[{}\u0000]/.test(stripped);
 }
 

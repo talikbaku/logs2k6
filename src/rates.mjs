@@ -47,7 +47,7 @@ function bucketSpan(keys, unit) {
   const ts = keys.map((k) => Date.parse(unit === 'hour' ? `${k}:00:00Z` : `${k}T00:00:00Z`)).filter(Number.isFinite);
   if (!ts.length) return 0;
   const step = unit === 'hour' ? 3600e3 : 86400e3;
-  return Math.round((Math.max(...ts) - Math.min(...ts)) / step) + 1;
+  return Math.round((maxOf(ts) - minOf(ts)) / step) + 1;
 }
 
 /**
@@ -59,10 +59,15 @@ export function coveredSeconds(rows) {
   const f = rows.map((r) => Date.parse(r.first_seen)).filter(Number.isFinite);
   const l = rows.map((r) => Date.parse(r.last_seen)).filter(Number.isFinite);
   if (!f.length || !l.length) return 0;
-  let end = Math.max(...l);
+  let end = maxOf(l);
   if (end % 86400e3 === 0) end += 86400e3;
-  return Math.max(0, (end - Math.min(...f)) / 1000);
+  return Math.max(0, (end - minOf(f)) / 1000);
 }
+
+/** Max / min without spreading (a spread of 100k+ values overflows the call stack). @param {number[]} a */
+function maxOf(a) { let m = -Infinity; for (const x of a) if (x > m) m = x; return m; }
+/** @param {number[]} a */
+function minOf(a) { let m = Infinity; for (const x of a) if (x < m) m = x; return m; }
 
 /**
  * k6 constant-arrival-rate needs an integer rate per timeUnit. Pick the unit that keeps it >= 1 and reasonably precise.
