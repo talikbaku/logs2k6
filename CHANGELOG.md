@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 — unreleased
+## 0.1.0 — 2026-11-29
 
 - `logs2k6 from-usage`: usage table (CSV / JSON / JSONL, same contract as api-dead-ends) → k6 script with one `constant-arrival-rate` scenario per endpoint, at the peak hour (`--peak`) or on average (`--avg`), with `--scale`, `--top`, `--min-share`, `--exclude-method`, `--duration`, `--window`, `--p95`, `--report` / `--no-report`.
 - `BASE_URL` required at run time; no host from the traffic in the script; log-derived strings only as JSON data.

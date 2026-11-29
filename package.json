@@ -1,8 +1,7 @@
 {
   "name": "logs2k6",
   "version": "0.1.0",
-  "private": true,
-  "description": "Turn real production traffic into a readable, committable k6 load test with the real endpoint mix and the peak-hour rate. Early / unreleased.",
+  "description": "Turn real production traffic into a readable, committable k6 load test with the real endpoint mix and the peak-hour rate. Early (0.1).",
   "keywords": [
     "k6",
     "load-testing",

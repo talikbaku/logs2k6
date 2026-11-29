@@ -1,6 +1,7 @@
 # logs2k6
 
 [![Tests status](https://github.com/talikbaku/logs2k6/actions/workflows/test.yml/badge.svg)](https://github.com/talikbaku/logs2k6/actions/workflows/test.yml)
+[![npm version](https://img.shields.io/npm/v/logs2k6)](https://www.npmjs.com/package/logs2k6)
 ![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
@@ -13,7 +14,7 @@ For QA and performance engineers who already have API logs or traffic stats. log
 
 logs2k6 itself has no dependencies and works offline. It reads only aggregated counts (method + templated path + hour) — never raw logs — and the generated script contains no host from your logs. Needs Node 20+ (22 or 24 recommended) and [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/) to run the result.
 
-> **Status: v0.1, early.** Not on npm yet — run it from GitHub (below). The generated script is checked in CI with `k6 inspect`, and was run by hand with k6 v2.4.0 against a local test server: for the example at `--scale 0.5` the report planned 11.07 req/s and k6 sent 11.35 req/s, with the same endpoint mix (other `--scale` values give other numbers). Not yet run against a real staging system — please [tell me](https://github.com/talikbaku/logs2k6/issues) how it goes.
+> **Status: v0.1, early.** On npm as `logs2k6`. The generated script is checked in CI with `k6 inspect`, and was run by hand with k6 v2.4.0 against a local test server: for the example at `--scale 0.5` the report planned 11.07 req/s and k6 sent 11.35 req/s, with the same endpoint mix (other `--scale` values give other numbers). Not yet run against a real staging system — please [tell me](https://github.com/talikbaku/logs2k6/issues) how it goes.
 
 ## What you get
 
@@ -41,7 +42,7 @@ npx api-dead-ends convert accesslog access.log --hourly -o usage.csv
 
 # 2. k6 script at the busiest hour, 10 % of production load.
 #    --scale is your test environment's size relative to production; the default 1 is the full production rate.
-npx github:talikbaku/logs2k6 from-usage usage.csv --peak --scale 0.1 -o load.js
+npx logs2k6@0.1.0 from-usage usage.csv --peak --scale 0.1 -o load.js
 
 # 3. Read load.report.md, then run against STAGING (never production).
 #    Path parameters like {id} default to "1" and usually return 404: set real ones.

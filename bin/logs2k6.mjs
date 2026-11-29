@@ -15,7 +15,7 @@ import { writeSafe } from '../src/safewrite.mjs';
 
 const pkg = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8'));
 
-const HELP = `logs2k6 ${pkg.version} — turn real production traffic into a readable k6 load test (early / unreleased)
+const HELP = `logs2k6 ${pkg.version} — turn real production traffic into a readable k6 load test (early)
 
 Usage:
   logs2k6 from-usage <usage.csv|json|jsonl|-> [options]   usage table → k6 script + markdown report
