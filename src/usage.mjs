@@ -125,7 +125,7 @@ export function parseRecords(text) {
   const [head, ...rest] = parseCsv(t);
   const cols = head.map((h) => h.trim().toLowerCase());
   for (const need of ['method', 'path', 'calls']) {
-    if (!cols.includes(need)) throw new Error(`CSV header must contain "${need}" (got: ${cols.join(',').slice(0, 120)})`);
+    if (!cols.includes(need)) throw new Error(`CSV header must contain "${need}" (got: ${printable(cols.join(',')).slice(0, 120)})`);
   }
   return rest.map((r) => Object.fromEntries(cols.map((c, i) => [c, r[i] ?? ''])));
 }
@@ -145,8 +145,8 @@ export function normalize(records) {
     const n = Number.isFinite(calls) && calls > 0 ? calls : 0;
     const method = String(r.method ?? '').trim().toUpperCase();
     const path = String(r.path ?? '').trim();
-    if (!METHODS.has(method)) { skipped.push({ reason: 'unknown method', method: printable(method), path: printable(path), calls: n }); continue; }
-    if (!isSafePath(path)) { skipped.push({ reason: 'unsafe path', method, path: printable(path), calls: n }); continue; }
+    if (!METHODS.has(method)) { skipped.push({ reason: 'unknown method', method: printable(method), path: redactPath(path), calls: n }); continue; }
+    if (!isSafePath(path)) { skipped.push({ reason: 'unsafe path', method, path: redactPath(path), calls: n }); continue; }
     if (!n) continue;
     const st = r.status instanceof Map ? r.status
       : r.status && typeof r.status === 'object' ? parseStatus(Object.entries(r.status).map(([k, v]) => `${k}:${v}`).join('|'))
@@ -160,6 +160,18 @@ export function normalize(records) {
     });
   }
   return { rows, skipped };
+}
+
+/**
+ * A rejected path as it may appear in the report: no query or fragment, no scheme and host, no segment with '@'
+ * (rejected rows are the ones most likely to carry tokens, e-mail addresses or internal hosts).
+ * @param {string} path
+ */
+export function redactPath(path) {
+  let p = String(path).replace(/[?#].*$/s, (m) => (m.length > 0 ? ' <query removed>' : ''));
+  p = p.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, '<absolute URL>').replace(/^\/\/[^/]*/, '<host>');
+  p = p.split('/').map((seg) => (seg.includes('@') ? '<redacted>' : seg)).join('/');
+  return printable(p);
 }
 
 /** For messages and the report only: drop control/odd characters, cap length. @param {string} s */

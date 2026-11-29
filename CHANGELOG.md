@@ -7,4 +7,5 @@
 - Writes (non-GET/HEAD) generated but disabled unless `--include-writes`.
 - Markdown report with the endpoint mix, dropped endpoints and rejected input rows.
 - `logs2k6 sample`: synthetic hourly usage table (fake Shop API).
+- Security (release review): rejected input rows appear in the report without query strings, hosts or `@` segments (they could hold tokens, e-mail addresses or internal hosts); CSV header errors carry no terminal control characters.
 - CI runs the tests on Node 20, 22 and 24 with k6 installed, so `k6 inspect` checks the generated script. Run by hand with k6 v2.4.0 against a local test server: for the example at `--scale 0.5` it planned 11.07 req/s and k6 sent 11.35 req/s (within 3 %), same endpoint mix.

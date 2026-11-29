@@ -132,3 +132,23 @@ test('sample is synthetic, deterministic and hourly', () => {
   assert.ok(rows.every((r) => r.hour && r.path.startsWith('/')));
   assert.equal(new Set(rows.map((r) => r.hour)).size, 48);
 });
+
+test('rejected rows never copy queries, hosts or @-segments into the report', async () => {
+  const { generateReport } = await import('../src/report.mjs');
+  const csv = 'method,path,calls,hour\n'
+    + 'GET,/api/reset?token=sk_live_SECRET123&email=alice@corp.example,5,2026-11-26T09\n'
+    + 'GET,https://internal-prod.corp.example/api/v1/x?api_key=AKIA123,5,2026-11-26T09\n'
+    + 'GET,/users/bob@corp.example/profile,5,2026-11-26T09\n'
+    + 'GET,/products,100,2026-11-26T09\n';
+  const { rows, skipped } = readUsage(csv);
+  assert.equal(skipped.length, 3);
+  const mix = computeMix(rows, {});
+  const report = generateReport(mix, { duration: '5m', skipped, script: 'load.js' });
+  for (const leak of ['SECRET123', 'AKIA123', 'internal-prod', 'alice', 'bob@', 'corp.example']) assert.ok(!report.includes(leak), leak);
+  assert.match(report, /Rejected input rows/);
+  assert.match(report, /unsafe path/);
+});
+
+test('CSV header errors carry no control characters', () => {
+  assert.throws(() => readUsage('meth\x1b]0;PWNED\x07od,path\n'), (e) => /^[\x20-\x7e]*$/.test(e.message));
+});
