@@ -108,8 +108,8 @@ The usage table: `method,path,calls,first_seen,last_seen,status[,day][,hour]`, p
 Tools for QA from real traffic, each standalone:
 
 - [curl2k6](https://github.com/talikbaku/curl2k6) — one curl → a k6 performance regression check
-- **logs2k6** — a day of traffic → a k6 load test with the real mix
-- [api-dead-ends](https://github.com/talikbaku/api-dead-ends) — the same traffic vs your OpenAPI spec: endpoints that fail, are never called, are undocumented (shadow) or deprecated but still used, and what changed today (5xx since which hour, peak req/s, error texts). It also builds the hourly usage table for logs2k6.
+- **logs2k6** — a day of production traffic → a k6 load test with the real endpoint mix and peak rate ([npm](https://www.npmjs.com/package/logs2k6))
+- [api-dead-ends](https://github.com/talikbaku/api-dead-ends) — the same traffic vs your OpenAPI spec: endpoints that fail or spike, are never called, undocumented (shadow) or deprecated but still used ([npm](https://www.npmjs.com/package/api-dead-ends))
 
 **Try it on your traffic and tell me what broke** — [open an issue](https://github.com/talikbaku/logs2k6/issues). Useful? ⭐ Star the repo.
 
