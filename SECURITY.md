@@ -1,6 +1,6 @@
 # Security
 
-Report a vulnerability privately via GitHub → Security → [Report a vulnerability](https://github.com/talikbaku/logs2k6/security/advisories/new). Please do not open a public issue. Supported: the latest release on npm (`logs2k6`) and the latest commit on `main`.
+Report a vulnerability privately via GitHub → Security → [Report a vulnerability](https://github.com/talikbaku/logs2k6/security/advisories/new) or e-mail security@talik.dev. Please do not open a public issue. Supported: the latest release on npm (`logs2k6`) and the latest commit on `main`.
 
 ## Threat model
 

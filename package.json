@@ -25,7 +25,7 @@
     "url": "https://github.com/talikbaku/logs2k6/issues"
   },
   "license": "MIT",
-  "author": "Talat Gurbanbayov (https://github.com/talikbaku)",
+  "author": "Talat Gurbanbayov <done@talik.dev> (https://github.com/talikbaku)",
   "type": "module",
   "bin": {
     "logs2k6": "bin/logs2k6.mjs"
