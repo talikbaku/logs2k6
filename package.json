@@ -43,5 +43,15 @@
   },
   "scripts": {
     "test": "node --test"
-  }
+  },
+  "funding": [
+    {
+      "type": "github",
+      "url": "https://github.com/sponsors/talikbaku"
+    },
+    {
+      "type": "individual",
+      "url": "https://buy.stripe.com/bJe8wOeShbw8aR0dAIdby00"
+    }
+  ]
 }

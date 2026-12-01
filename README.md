@@ -4,6 +4,7 @@
 [![npm version](https://img.shields.io/npm/v/logs2k6)](https://www.npmjs.com/package/logs2k6)
 ![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+[![Sponsor](https://img.shields.io/badge/sponsor-%E2%99%A5-db61a2)](https://github.com/sponsors/talikbaku)
 
 **Turn real production traffic into a readable k6 load test you can commit** — with the real endpoint mix and the real peak-hour rate, so you test the load your users actually create instead of a guessed model.
 
@@ -60,6 +61,8 @@ node bin/logs2k6.mjs from-usage usage.csv --peak --scale 0.1 -o load.js
 ```
 
 Then open `load.report.md` and `load.js`. There is no server behind the fake Shop API: to run it, point `BASE_URL` at a test service that has these paths.
+
+**♥ Useful? [Sponsor it on GitHub](https://github.com/sponsors/talikbaku)**: monthly or one-time, it pays for fixes and new sources.
 
 ## What the script looks like
 
