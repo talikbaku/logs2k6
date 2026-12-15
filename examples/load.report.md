@@ -3,7 +3,8 @@
 - Basis: **peak**, 2026-11-24T14:00 UTC (peak hour)
 - Calls in the period: 84327; total RPS in production: 23.42
 - Scale: 0.1 → test duration 5m per scenario
-- **Active scenarios reproduce 94% of the traffic** in the period (8 of 11 generated endpoint(s), 2.22 rps in the test).
+- **Active scenarios reproduce 94% of the traffic mix** in the period (8 of 11 generated endpoint(s), 2.22 rps in the test). That is a share of calls, not a sample size: in 5m the test sends about 665 requests, the rarest active endpoint (GET /api/v1/orders/{id}) about 10.
+- Latency target: **none set**. The run fails only on errors (`http_req_failed` ≥ 1 %); add a target with `--p95 <ms>` or the commented line in the script.
 - Script: `load.js` — run with `BASE_URL=https://staging.example.test k6 run load.js`
 
 ## Mix
@@ -32,9 +33,13 @@
 | PATCH /api/v1/users/me | 0.06% | share below 0.5% |
 | GET /api/v1/legacy/catalog | 0.02% | share below 0.5% |
 
+## Notes
+
+- short history: the hourly data covers 48 h on 2 day(s), so the peak rests on a single hour out of 48. Prefer 3 or more days of hourly data, or average the busiest hours with --peak-window (e.g. 3).
+
 ## Before you run
 
 - Point `BASE_URL` at a test or staging environment, never production.
 - Replace path parameter placeholders (`PARAMS` in the script) with IDs that exist there.
-- Set the `p(95)` threshold to your own target.
+- Decide on a latency target and set it with `--p95 <ms>`; without one, a slow but error-free run passes.
 - Writes are disabled unless generated with `--include-writes`; give them a real request body first.

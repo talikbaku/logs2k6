@@ -25,6 +25,15 @@ export function isSafePath(path) {
   return !/[{}\u0000]/.test(stripped);
 }
 
+/**
+ * Route templates with `:name` segments (Express, APM resource names: /api/v1/orders/:id) → `{name}` placeholders.
+ * Only whole segments that are a colon plus a plain identifier are converted; anything else is left for isSafePath.
+ * @param {string} path
+ */
+export function normalizeTemplate(path) {
+  return path.replace(/(^|\/):([A-Za-z_][A-Za-z0-9_]*)(?=\/|$)/g, '$1{$2}');
+}
+
 /** @param {string} path @returns {string[]} */
 export function pathParams(path) {
   return [...path.matchAll(PARAM)].map((m) => m[1]);
@@ -49,9 +58,15 @@ export function isoOrEmpty(v) {
   if (!v) return '';
   const s = String(v).trim();
   if (/^\d{10,13}(\.\d+)?$/.test(s)) { const n = Number(s); return new Date(n < 1e12 ? n * 1000 : n).toISOString(); }
-  if (!/^\d{4}-\d\d-\d\d/.test(s)) return '';
+  if (!/^\d{4}-\d\d-\d\d/.test(s) || !realDay(s.slice(0, 10))) return '';
   const t = Date.parse(s.replace(' UTC', 'Z').replace(' ', 'T'));
   return Number.isFinite(t) ? new Date(t).toISOString() : '';
+}
+
+/** A calendar day that exists: Date.parse rolls 2026-02-31 over to 2026-03-03, so check the round trip. @param {string} ymd */
+function realDay(ymd) {
+  const t = Date.parse(`${ymd}T00:00:00Z`);
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === ymd;
 }
 
 /** 'YYYY-MM-DDTHH' (UTC) or ''. Accepts '2026-11-26T09', '2026-11-26 09', a full ISO time. @param {unknown} v */
@@ -59,7 +74,7 @@ export function hourOf(v) {
   if (!v) return '';
   const s = String(v).trim();
   const m = /^(\d{4}-\d\d-\d\d)[T ](\d\d)$/.exec(s);
-  if (m) return Number(m[2]) < 24 ? `${m[1]}T${m[2]}` : '';
+  if (m) return Number(m[2]) < 24 && realDay(m[1]) ? `${m[1]}T${m[2]}` : '';
   const iso = isoOrEmpty(s);
   return iso ? iso.slice(0, 13) : '';
 }
@@ -68,7 +83,7 @@ export function hourOf(v) {
 export function dayOf(v) {
   if (!v) return '';
   const s = String(v).trim();
-  if (/^\d{4}-\d\d-\d\d$/.test(s)) return Number.isFinite(Date.parse(s)) ? s : '';
+  if (/^\d{4}-\d\d-\d\d$/.test(s)) return realDay(s) ? s : '';
   const iso = isoOrEmpty(s);
   return iso ? iso.slice(0, 10) : '';
 }
@@ -146,7 +161,7 @@ export function normalize(records) {
     const calls = Number(String(r.calls ?? '').replace(/[,_\s]/g, ''));
     const n = Number.isFinite(calls) && calls > 0 ? calls : 0;
     const method = String(r.method ?? '').trim().toUpperCase();
-    const path = String(r.path ?? '').trim();
+    const path = normalizeTemplate(String(r.path ?? '').trim());
     if (!METHODS.has(method)) { skipped.push({ reason: 'unknown method', method: printable(method), path: redactPath(path), calls: n }); continue; }
     if (!isSafePath(path)) { skipped.push({ reason: 'unsafe path', method, path: redactPath(path), calls: n }); continue; }
     if (!n) continue;

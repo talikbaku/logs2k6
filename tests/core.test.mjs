@@ -1,8 +1,9 @@
 // @ts-check
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readUsage, isSafePath, parseStatus, hourOf } from '../src/usage.mjs';
-import { computeMix, peakHour, toArrival, parseDuration, coveredSeconds } from '../src/rates.mjs';
+import { readUsage, isSafePath, parseStatus, hourOf, normalizeTemplate } from '../src/usage.mjs';
+import { computeMix, peakHour, peakWindow, toArrival, parseDuration, coveredSeconds, formatDuration, rampSeconds,
+  stepPlan, expectedRequests, lowTraffic, durationForMinRequests } from '../src/rates.mjs';
 import { sampleCsv } from '../src/sample.mjs';
 
 const HOURLY = `method,path,calls,first_seen,last_seen,status,hour
@@ -21,6 +22,10 @@ test('hourOf accepts the hour format and ISO times, rejects junk', () => {
   assert.equal(hourOf('2026-11-26T09:41:00Z'), '2026-11-26T09');
   assert.equal(hourOf('2026-11-26T25'), '');
   assert.equal(hourOf('soon'), '');
+  // impossible calendar days are rejected, not rolled over (2026-02-31 is not 2026-03-03)
+  assert.equal(hourOf('2026-02-31T05'), '');
+  assert.equal(hourOf('2026-02-31T05:00:00Z'), '');
+  assert.equal(hourOf('2028-02-29T05'), '2028-02-29T05');
 });
 
 test('peak hour = hour with max total calls; ties → earliest', () => {
@@ -167,4 +172,101 @@ test('large tables do not overflow the call stack', () => {
     last_seen: new Date(Date.UTC(2026, 0, 2) + i * 1000).toISOString(),
   }));
   assert.ok(coveredSeconds(rows) > 0);
+});
+
+test(':name route segments become {name} placeholders and merge with {name} rows', () => {
+  assert.equal(normalizeTemplate('/api/v1/orders/:id'), '/api/v1/orders/{id}');
+  assert.equal(normalizeTemplate('/api/v1/orders/:orderId/items/:item_id'), '/api/v1/orders/{orderId}/items/{item_id}');
+  assert.equal(normalizeTemplate('/:id'), '/{id}');
+  // not a whole plain segment: left alone
+  assert.equal(normalizeTemplate('/v1/things:batch'), '/v1/things:batch');
+  assert.equal(normalizeTemplate('/a/:id.json'), '/a/:id.json');
+  const { rows, skipped } = readUsage('method,path,calls,hour\nGET,/api/v1/orders/:id,5,2026-11-25T10\nGET,/api/v1/orders/{id},3,2026-11-25T10\nGET,/a/:__proto__,1,2026-11-25T10\n');
+  assert.deepEqual(rows.map((r) => r.path), ['/api/v1/orders/{id}', '/api/v1/orders/{id}']);
+  assert.equal(skipped.length, 1, 'prototype names stay rejected after normalising');
+  const mix = computeMix(rows, { minShare: 0 });
+  assert.equal(mix.endpoints.length, 1);
+  assert.equal(mix.endpoints[0].calls, 8);
+});
+
+test('--peak-window: busiest n consecutive hours, gaps count as 0, ties → earliest', () => {
+  const csv = 'method,path,calls,hour\nGET,/a,100,2026-11-25T08\nGET,/a,10,2026-11-25T09\nGET,/a,60,2026-11-25T11\nGET,/a,60,2026-11-25T12\nGET,/a,5,2026-11-25T13\n';
+  const { rows } = readUsage(csv);
+  assert.equal(peakHour(rows), '2026-11-25T08');
+  const w = peakWindow(rows, 2);
+  assert.equal(w.start, '2026-11-25T11');
+  assert.equal(w.end, '2026-11-25T13');
+  // 08-10 = 110 (10:00 is missing, counts as 0) vs 11-13 = 125
+  assert.equal(peakWindow(rows, 3).start, '2026-11-25T11');
+  assert.equal(peakWindow(rows, 99).length, 6, 'longer than the table: the whole span');
+  const mix = computeMix(rows, { peakWindow: 2, minShare: 0 });
+  assert.equal(mix.periodSeconds, 7200);
+  assert.equal(mix.endpoints[0].rps, 120 / 7200);
+  assert.match(mix.period, /2026-11-25T11:00 to 2026-11-25T13:00 UTC \(busiest 2 h, average\)/);
+  assert.ok(computeMix(rows, { peakWindow: 99 }).warnings.some((w) => /longer than the table/.test(w)));
+  assert.throws(() => computeMix(rows, { peakWindow: 0 }), /--peak-window/);
+  // without an hour column it is ignored, with a note
+  const daily = readUsage('method,path,calls,day\nGET,/x,10,2026-11-24\n').rows;
+  assert.ok(computeMix(daily, { peakWindow: 3 }).warnings.some((w) => /--peak-window 3 needs an hour column/.test(w)));
+});
+
+test('short history (< 72 h or < 3 days) is noted for --peak; 3 days of hourly data is not', () => {
+  const short = computeMix(readUsage(HOURLY).rows, { minShare: 0 });
+  assert.ok(short.warnings.some((w) => /short history: the hourly data covers 3 h on 1 day\(s\)/.test(w)));
+  assert.ok(short.warnings.some((w) => /--peak-window/.test(w)));
+  const long = computeMix(readUsage(sampleCsv({ days: 3 })).rows, { minShare: 0 });
+  assert.ok(!long.warnings.some((w) => /short history/.test(w)));
+  assert.ok(!computeMix(readUsage(HOURLY).rows, { mode: 'avg' }).warnings.some((w) => /short history/.test(w)));
+  const daily = readUsage('method,path,calls,day\nGET,/x,10,2026-11-24\nGET,/x,10,2026-11-25\n').rows;
+  assert.ok(computeMix(daily, {}).warnings.some((w) => /short history: the table covers 2 day/.test(w)));
+});
+
+const LOW = 'method,path,calls,hour\nGET,/a,240,2026-11-25T10\nGET,/b,30,2026-11-25T10\nGET,/c,12,2026-11-25T10\n';
+
+test('expected requests per endpoint and the low-traffic list', () => {
+  const mix = computeMix(readUsage(LOW).rows, { minShare: 0 });
+  assert.deepEqual(mix.endpoints.map((e) => `${e.rate}/${e.timeUnit}`), ['4/1m', '30/1h', '12/1h']);
+  const ex = expectedRequests(mix, 300);
+  assert.deepEqual(ex.map((x) => Math.round(x.requests * 100) / 100), [20, 2.5, 1]);
+  assert.deepEqual(lowTraffic(mix, 300, 10).map((x) => x.endpoint.path), ['/c', '/b'], 'rarest first');
+  assert.deepEqual(lowTraffic(mix, 3600, 10).map((x) => x.endpoint.path), []);
+  // with steps the lowest step counts
+  assert.deepEqual(stepPlan(mix.endpoints[2], [1, 5, 0.5]), { timeUnit: '1h', targets: [12, 60, 6], rps: [12 / 3600, 60 / 3600, 6 / 3600] });
+  assert.equal(expectedRequests(mix, 3600, [0.5, 2])[2].requests, 6);
+});
+
+test('durationForMinRequests: shortest whole-minute duration, capped at 2h', () => {
+  const mix = computeMix(readUsage(LOW).rows, { minShare: 0 });
+  // /c at 12/h needs 3000 s for 10 requests → 50 min
+  assert.deepEqual(durationForMinRequests(mix, 10), { seconds: 3000, wanted: 3000, capped: false });
+  const big = durationForMinRequests(mix, 100);
+  assert.equal(big.seconds, 7200);
+  assert.equal(big.capped, true);
+  assert.equal(formatDuration(big.wanted), '8h20m');
+  assert.equal(durationForMinRequests(mix, 1).seconds, 300);
+  assert.equal(formatDuration(2280), '38m');
+  assert.equal(formatDuration(5430), '1h30m30s');
+  assert.equal(rampSeconds(300), 30);
+  assert.equal(rampSeconds(30), 5);
+  assert.equal(rampSeconds(7200), 60);
+});
+
+test('steps below 1 keep their precision: the time unit comes from the lowest step', () => {
+  const mix = computeMix(readUsage('method,path,calls,hour\nGET,/a,36000,2026-11-25T10\nGET,/b,600,2026-11-25T10\n').rows, { minShare: 0 });
+  const [a, b] = mix.endpoints.map((e) => stepPlan(e, [0.04, 0.1, 1]));
+  // /a: 10 rps → 0.4, 1, 10 rps (was 1, 1, 10 when rounded per second)
+  assert.deepEqual({ u: a.timeUnit, t: a.targets }, { u: '1m', t: [24, 60, 600] });
+  assert.deepEqual(a.rps, [0.4, 1, 10]);
+  // /b: 1/6 rps → 0.0067, 0.0167, 0.167 rps (was 1/1m for the first two steps)
+  assert.deepEqual({ u: b.timeUnit, t: b.targets }, { u: '1h', t: [24, 60, 600] });
+  // a first step other than 1 is not the scaled rate
+  const c = stepPlan(mix.endpoints[0], [2, 4]);
+  assert.deepEqual({ u: c.timeUnit, t: c.targets }, { u: '1s', t: [20, 40] });
+});
+
+test('hour rows on impossible days are rejected, so --peak-window never picks a window for calls it then drops', () => {
+  const { rows } = readUsage('method,path,calls,hour\nGET,/a,1000,2026-02-31T05\nGET,/a,10,2026-03-03T04\nGET,/a,10,2026-03-03T06\nGET,/a,1,2026-03-01T00\n');
+  assert.equal(rows.filter((r) => r.hour).length, 3);
+  const mix = computeMix(rows, { peakWindow: 3, minShare: 0 });
+  assert.equal(mix.totalCalls, 20);
 });

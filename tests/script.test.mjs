@@ -39,8 +39,84 @@ test('generated script: BASE_URL from __ENV, required in setup(), no host baked 
   assert.deepEqual([...new Set(hosts)], ['staging.example.test'], 'no hosts other than the documentation placeholder');
   assert.match(s, /executor: 'constant-arrival-rate'/);
   assert.match(s, /http_req_failed: \['rate<0\.01'\]/);
-  assert.match(s, /http_req_duration: \['p\(95\)<500'\]/);
   nodeCheck(s);
+});
+
+test('no latency threshold unless p95 is given; then exactly that one', () => {
+  const s = scriptFor(sampleCsv());
+  assert.doesNotMatch(s, /^\s*http_req_duration:/m, 'no active p(95) threshold by default');
+  assert.match(s, /^\s*\/\/ http_req_duration: \['p\(95\)<500'\], \/\/ no latency target set/m);
+  const t = scriptFor(sampleCsv(), { p95: 800 });
+  assert.match(t, /^\s*http_req_duration: \['p\(95\)<800'\], \/\/ latency target from --p95/m);
+  const mix = computeMix(readUsage(sampleCsv()).rows, { minShare: 0 });
+  assert.match(generateReport(mix, {}), /Latency target: \*\*none set\*\*/);
+  assert.match(generateReport(mix, { p95: 800 }), /Latency target: `p\(95\) < 800 ms`/);
+});
+
+test('path parameter pools: arrays in PARAMS_FILE pick a random value; PARAM_* still wins', () => {
+  const s = scriptFor('method,path,calls,hour\nGET,/orders/{id}/items/{id},10,2026-11-25T10\nGET,/x/{toString},10,2026-11-25T10\n');
+  // run the generated param()/hit() logic in Node with k6 stubs
+  const body = s.slice(s.indexOf('/** @param {string} name */'), s.indexOf("  const res = http.request")).replace('export function', 'function');
+  /** @param {Record<string, string>} env @param {Record<string, unknown>} params @param {string} path */
+  const urlFor = (env, params, path) => new Function('__ENV', 'PARAMS', 'BASE_URL', 'ENDPOINTS', 'exec',
+    `${body} return url; }\nreturn hit();`)(env, params, 'http://t', { s: { path } }, { scenario: { name: 's' } });
+  const seen = new Set();
+  for (let i = 0; i < 200; i++) {
+    const u = urlFor({}, { id: ['a', 'b', 'c'] }, '/orders/{id}/items/{id}');
+    const m = /^http:\/\/t\/orders\/(\w)\/items\/(\w)$/.exec(u);
+    assert.ok(m, u);
+    assert.equal(m[1], m[2], 'one value per parameter per iteration');
+    seen.add(m[1]);
+  }
+  assert.deepEqual([...seen].sort(), ['a', 'b', 'c']);
+  assert.equal(urlFor({ PARAM_ID: '42' }, { id: ['a', 'b'] }, '/orders/{id}/items/{id}'), 'http://t/orders/42/items/42');
+  assert.equal(urlFor({}, { id: '7' }, '/orders/{id}/items/{id}'), 'http://t/orders/7/items/7');
+  assert.equal(urlFor({}, { id: [] }, '/orders/{id}/items/{id}'), 'http://t/orders/1/items/1', 'empty pool → placeholder');
+  assert.equal(urlFor({}, { toString: '9' }, '/x/{toString}'), 'http://t/x/9', 'prototype names are plain keys');
+  assert.match(s, /a pool \{"id": \["42", "57", "91"\]\}/);
+});
+
+test('steps: ramping-arrival-rate stages per endpoint, VU limits for the highest step, step table in the report', () => {
+  const csv = 'method,path,calls,hour\nGET,/a,36000,2026-11-25T10\nGET,/b,60,2026-11-25T10\n';
+  const s = scriptFor(csv, { steps: [1, 5, 10], duration: '5m' });
+  assert.doesNotMatch(s, /constant-arrival-rate/);
+  assert.match(s, /const RAMP = "30s"; \/\/ between steps/);
+  assert.match(s, /"get_a": \{ executor: 'ramping-arrival-rate', exec: 'hit', startRate: 10, timeUnit: "1s", preAllocatedVUs: 50, maxVUs: 200,/);
+  assert.match(s, /stages: \[\{ target: 10, duration: DURATION \}, \{ target: 50, duration: RAMP \}, \{ target: 50, duration: DURATION \}, \{ target: 100, duration: RAMP \}, \{ target: 100, duration: DURATION \}\] \}/);
+  assert.match(s, /"get_b": .*startRate: 1, timeUnit: "1m"/);
+  nodeCheck(s);
+  const mix = computeMix(readUsage(csv).rows, { minShare: 0 });
+  const report = generateReport(mix, { duration: '5m', steps: [1, 5, 10] });
+  assert.match(report, /3 steps of 5m each, 30s ramps between \(16m in total\)/);
+  assert.match(report, /## Steps/);
+  assert.match(report, /\| 2 \| 5 \| 50\.08 \| 5m30s \| 5m \|/);
+  assert.match(report, /\| 3 \| 10 \| 100 \| 11m \| 5m \|/);
+  // the summary counts step 1 as it is, also when it is not x1
+  const r24 = generateReport(computeMix(readUsage(csv).rows, { minShare: 0, scale: 0.1 }), { steps: [2, 4] });
+  assert.match(r24, /2\.00 rps in the test at step 1\)/);
+  assert.match(r24, /\| 1 \| 2 \| 2\.00 \|/);
+  // steps below 1 stay distinct (the time unit comes from the lowest step)
+  const low = scriptFor(csv, { steps: [0.04, 0.1, 1] });
+  assert.match(low, /"get_a": .*startRate: 24, timeUnit: "1m"/);
+  assert.match(low, /"get_b": .*startRate: 2, timeUnit: "1h"/);
+  assert.match(low, /\{ target: 6, duration: DURATION \}/);
+  // no active endpoints: --min-requests says so instead of "already met"
+  const writesOnly = computeMix(readUsage('method,path,calls,hour\nPOST,/w,10,2026-11-25T10\n').rows, { minShare: 0 });
+  assert.match(generateReport(writesOnly, { minRequests: { n: 10, seconds: 0, wanted: 0, capped: false, from: '5m' } }), /--min-requests 10: no active endpoints to check/);
+  // without steps nothing changes
+  assert.doesNotMatch(scriptFor(csv), /ramping|RAMP/);
+  assert.doesNotMatch(generateReport(mix, {}), /## Steps/);
+});
+
+test('report: low traffic is flagged with counts and a duration; the coverage line is qualified', () => {
+  const csv = 'method,path,calls,hour\nGET,/a,240,2026-11-25T10\nGET,/b,30,2026-11-25T10\nGET,/c,12,2026-11-25T10\n';
+  const mix = computeMix(readUsage(csv).rows, { minShare: 0 });
+  const r = generateReport(mix, { duration: '5m' });
+  assert.match(r, /reproduce 100% of the traffic mix\*\* .*That is a share of calls, not a sample size: in 5m the test sends about 24 requests, the rarest active endpoint \(GET \/c\) about 1\.0\./);
+  assert.match(r, /## Low traffic\n\n2 active endpoint\(s\) expect fewer than 10 requests in 5m/);
+  assert.match(r, /\| GET \/c \| 12\/1h \| 1\.0 \|/);
+  assert.match(r, /50m gives every active endpoint at least 10 requests; `--min-requests 10` picks it/);
+  assert.doesNotMatch(generateReport(mix, { duration: '1h' }), /## Low traffic/);
 });
 
 test('writes are generated but disabled by default; enabled with includeWrites', () => {
@@ -197,6 +273,55 @@ test('pipe: api-dead-ends convert -o - | logs2k6 from-usage -', { skip: existsSy
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('CLI: --min-requests lengthens the duration (capped at 2h); low traffic goes to stderr', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'logs2k6-min-'));
+  try {
+    const usage = join(dir, 'usage.csv');
+    writeFileSync(usage, 'method,path,calls,hour\nGET,/a,240,2026-11-25T10\nGET,/b,30,2026-11-25T10\nGET,/c,12,2026-11-25T10\n');
+    const run = (/** @type {string[]} */ ...a) => spawnSync(process.execPath, [BIN, 'from-usage', usage, '--min-share', '0', '-o', join(dir, 'load.js'), ...a], { encoding: 'utf8' });
+    const plain = run();
+    assert.equal(plain.status, 0, plain.stderr);
+    assert.match(plain.stderr, /warning: low traffic: 2 active endpoint\(s\) expect fewer than 10 requests in 5m: GET \/c ~1, GET \/b ~3/);
+    assert.match(plain.stderr, /--min-requests 10/);
+    assert.match(plain.stderr, /no latency threshold set/);
+    const fixed = run('--min-requests', '10');
+    assert.equal(fixed.status, 0, fixed.stderr);
+    assert.match(fixed.stderr, /--min-requests 10: duration 50m/);
+    assert.doesNotMatch(fixed.stderr, /low traffic/);
+    assert.match(readFileSync(join(dir, 'load.js'), 'utf8'), /const DURATION = __ENV\.DURATION \|\| "50m";/);
+    assert.match(readFileSync(join(dir, 'load.report.md'), 'utf8'), /test duration 50m per scenario \(lengthened from 5m by --min-requests 10/);
+    const capped = run('--min-requests', '100');
+    assert.match(capped.stderr, /capped at 2h; 8h20m would be needed/);
+    assert.match(readFileSync(join(dir, 'load.report.md'), 'utf8'), /--min-requests 100 asked for 8h20m; capped at 2h/);
+    assert.match(readFileSync(join(dir, 'load.report.md'), 'utf8'), /Even 2h is not enough/);
+    // never shortens a longer --duration
+    run('--min-requests', '10', '--duration', '1h');
+    assert.match(readFileSync(join(dir, 'load.js'), 'utf8'), /"1h"/);
+    assert.match(readFileSync(join(dir, 'load.report.md'), 'utf8'), /--min-requests 10 is already met at 1h/);
+    // a --duration above the 2h cap that already meets the target is not reported as capped
+    run('--min-requests', '30', '--duration', '3h');
+    const met = readFileSync(join(dir, 'load.report.md'), 'utf8');
+    assert.match(met, /--min-requests 30 is already met at 3h/);
+    assert.doesNotMatch(met, /capped|## Low traffic/);
+    // above the cap and still too short: the report names the real duration
+    run('--min-requests', '100', '--duration', '3h');
+    const short = readFileSync(join(dir, 'load.report.md'), 'utf8');
+    assert.match(short, /--min-requests 100 asked for 8h20m; 3h from --duration is kept/);
+    assert.match(short, /Even 3h is not enough/);
+    // with --steps the hint gives the duration per step and the total
+    const st = run('--steps', '1,2');
+    assert.match(st.stderr, /Use a longer --duration \(50m per step, 1h41m in total, gives each at least 10\)/);
+    for (const [flag, val, msg] of [['--min-requests', '0', /--min-requests must/], ['--steps', '1,0', /--steps must/], ['--steps', 'x', /--steps must/],
+      ['--peak-window', '1.5', /--peak-window must/], ['--p95', '0', /--p95 must/]]) {
+      const bad = run(flag, val);
+      assert.equal(bad.status, 1, `${flag} ${val}`);
+      assert.match(bad.stderr, msg);
+    }
+    const both = run('--avg', '--peak-window', '3');
+    assert.match(both.stderr, /--peak-window works with --peak only/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 const hasK6 = spawnSync('k6', ['version'], { stdio: 'ignore' }).status === 0;
 
 test('k6 inspect accepts the generated script', { skip: hasK6 ? false : 'k6 is not installed' }, () => {
@@ -207,5 +332,17 @@ test('k6 inspect accepts the generated script', { skip: hasK6 ? false : 'k6 is n
     const r = spawnSync('k6', ['inspect', f], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /constant-arrival-rate/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('k6 inspect accepts the --steps script', { skip: hasK6 ? false : 'k6 is not installed' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'logs2k6-k6-steps-'));
+  try {
+    const f = join(dir, 'load.js');
+    writeFileSync(f, scriptFor(sampleCsv(), { steps: [1, 5, 10], p95: 800, peakWindow: 3 }));
+    const r = spawnSync('k6', ['inspect', f], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /ramping-arrival-rate/);
+    assert.match(r.stdout, /"target": 10|"target": \d+/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
